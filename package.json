@@ -1,0 +1,60 @@
+{
+  "name": "vuln-data-review-assistant",
+  "displayName": "Vuln Data Review Assistant",
+  "description": "Find, group and approve ANCHORE-*.toml vulnerability records flagged with needs_review = true",
+  "version": "0.1.0",
+  "publisher": "tgerla",
+  "author": "Timothy Gerla <tim@gerla.net>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tgerla/vuln-data-review-assistant.git"
+  },
+  "bugs": { "url": "https://github.com/tgerla/vuln-data-review-assistant/issues" },
+  "homepage": "https://github.com/tgerla/vuln-data-review-assistant#readme",
+  "keywords": ["vulnerability", "anchore", "curation", "toml", "review"],
+  "categories": ["Other"],
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./src/extension.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "npx @vscode/vsce package"
+  },
+  "activationEvents": ["workspaceContains:data/**/ANCHORE-*.toml"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "vulnDataReview", "title": "Vuln Data Review", "icon": "$(checklist)" }
+      ]
+    },
+    "views": {
+      "vulnDataReview": [
+        { "id": "vulnDataReview.needsReview", "name": "Needs Review" }
+      ]
+    },
+    "commands": [
+      { "command": "vulnDataReview.refresh", "category": "Vuln Review", "title": "Refresh", "icon": "$(refresh)" },
+      { "command": "vulnDataReview.approve", "category": "Vuln Review", "title": "Remove needs_review", "icon": "$(check)" },
+      { "command": "vulnDataReview.approveSimple", "category": "Vuln Review", "title": "Remove needs_review from all simple records here", "icon": "$(check-all)" },
+      { "command": "vulnDataReview.approveCurrent", "category": "Vuln Review", "title": "Remove needs_review from current file", "icon": "$(check)" },
+      { "command": "vulnDataReview.toggleSimpleOnly", "category": "Vuln Review", "title": "Toggle simple-only filter", "icon": "$(filter)" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "vulnDataReview.approve", "when": "false" },
+        { "command": "vulnDataReview.approveSimple", "when": "false" }
+      ],
+      "view/title": [
+        { "command": "vulnDataReview.toggleSimpleOnly", "when": "view == vulnDataReview.needsReview", "group": "navigation" },
+        { "command": "vulnDataReview.refresh", "when": "view == vulnDataReview.needsReview", "group": "navigation" }
+      ],
+      "view/item/context": [
+        { "command": "vulnDataReview.approve", "when": "view == vulnDataReview.needsReview && viewItem == record", "group": "inline" },
+        { "command": "vulnDataReview.approveSimple", "when": "view == vulnDataReview.needsReview && viewItem == group", "group": "inline" }
+      ],
+      "editor/title": [
+        { "command": "vulnDataReview.approveCurrent", "when": "resourceFilename =~ /^ANCHORE-.*\\.toml$/", "group": "navigation" }
+      ]
+    }
+  }
+}
