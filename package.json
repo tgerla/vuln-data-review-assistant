@@ -50,7 +50,7 @@
       ],
       "view/item/context": [
         { "command": "vulnDataReview.approve", "when": "view == vulnDataReview.needsReview && viewItem == record", "group": "inline" },
-        { "command": "vulnDataReview.approveSimple", "when": "view == vulnDataReview.needsReview && viewItem == group", "group": "inline" }
+        { "command": "vulnDataReview.approveSimple", "when": "view == vulnDataReview.needsReview && viewItem == groupWithSimple", "group": "inline" }
       ],
       "editor/title": [
         { "command": "vulnDataReview.approveCurrent", "when": "resourceFilename =~ /^ANCHORE-.*\\.toml$/", "group": "navigation" }

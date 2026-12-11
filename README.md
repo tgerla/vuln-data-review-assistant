@@ -16,13 +16,18 @@ lets you clear the flag with one click once you've looked at a record.
   and the reason it needs a closer look.
 - **Approve** a record (removes the `needs_review = true` line and saves the
   file) from the tree, from the editor title bar, or for all simple records in a
-  group at once (with confirmation).
+  group at once (with confirmation). Approving from the tree opens the next
+  pending record and collapses the finished group when moving to another group.
+- The group-level bulk approval action appears only when a group has pending
+  simple records.
 - **Simple-only filter** to focus on the quick wins.
 - **Progress in the status bar**: records reviewed this session vs. remaining.
 - Watches the workspace and updates as records change on disk (e.g. after a
   `git pull` or checkout).
 
-Clicking a record opens it with the cursor on the `needs_review` line.
+Clicking a record opens it with the cursor on the `needs_review` line. The tree
+also selects and reveals the active record when you switch editor tabs or
+approve a record and move to the next one.
 
 ## Requirements
 

@@ -13,6 +13,7 @@ class Provider {
     this.simpleOnly = false;
     this.approved = new Map();
     this.byUri = new Map();
+    this.groupVersions = new Map();
     this.scanning = false;
   }
 
@@ -80,12 +81,15 @@ class Provider {
   }
 
   // "vendor - product" -> records[]
-  grouped() {
+  grouped(includeFiltered = false) {
     const tree = new Map();
     for (const r of this.records) {
-      if (this.simpleOnly && !r.simple) continue;
+      if (!includeFiltered && this.simpleOnly && !r.simple) continue;
+      const groups = new Set();
       for (const { vendor, product } of r.products) {
         const key = `${vendor} - ${product}`;
+        if (groups.has(key)) continue;
+        groups.add(key);
         if (!tree.has(key)) tree.set(key, []);
         tree.get(key).push(r);
       }
@@ -93,14 +97,49 @@ class Provider {
     return tree;
   }
 
+  collapseGroup(name) {
+    // A new tree item identity restores its default collapsed state on refresh.
+    this.groupVersions.set(name, (this.groupVersions.get(name) || 0) + 1);
+  }
+
+  nextRecord(record) {
+    const ordered = [];
+    const seen = new Set();
+    for (const [, records] of [...this.grouped()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      for (const r of [...records].sort(recordOrder)) {
+        const key = r.uri.toString();
+        if (!seen.has(key)) {
+          seen.add(key);
+          ordered.push(r);
+        }
+      }
+    }
+    const current = ordered.findIndex((r) => r.uri.toString() === record.uri.toString());
+    return current < 0 ? undefined : ordered.slice(current + 1).find((r) => !r.approved);
+  }
+
+  recordNode(uri) {
+    const key = uri.toString();
+    for (const group of this.getChildren()) {
+      const record = group.records.find((r) => r.uri.toString() === key);
+      if (record) return { kind: "record", record, groupName: group.name };
+    }
+  }
+
+  getParent(node) {
+    if (node.kind !== "record") return undefined;
+    return this.getChildren().find((group) => group.name === node.groupName);
+  }
+
   getTreeItem(node) {
     if (node.kind === "group") {
       const pending = node.records.filter((r) => !r.approved);
       const simple = pending.filter((r) => r.simple).length;
       const item = new vscode.TreeItem(node.name, vscode.TreeItemCollapsibleState.Collapsed);
+      item.id = JSON.stringify(["group", node.name, this.groupVersions.get(node.name) || 0]);
       item.description = `${pending.length} left, ${simple} simple`;
       item.iconPath = new vscode.ThemeIcon("package");
-      item.contextValue = "group";
+      item.contextValue = simple ? "groupWithSimple" : "group";
       if (!pending.length) {
         item.label = strike(node.name);
         item.iconPath = new vscode.ThemeIcon("check", new vscode.ThemeColor("disabledForeground"));
@@ -111,6 +150,7 @@ class Provider {
     const r = node.record;
     const id = path.basename(r.uri.fsPath, ".toml");
     const item = new vscode.TreeItem(id, vscode.TreeItemCollapsibleState.None);
+    item.id = JSON.stringify(["record", node.groupName, r.uri.toString()]);
     if (r.approved) {
       item.label = strike(id);
       item.description = strike("reviewed");
@@ -139,17 +179,17 @@ class Provider {
     }
     if (node.kind === "group") {
       return [...node.records]
-        .sort(
-          (a, b) =>
-            Number(!!a.approved) - Number(!!b.approved) ||
-            Number(b.simple) - Number(a.simple) ||
-            a.uri.fsPath.localeCompare(b.uri.fsPath)
-        )
-        .map((record) => ({ kind: "record", record }));
+        .sort(recordOrder)
+        .map((record) => ({ kind: "record", record, groupName: node.name }));
     }
     return [];
   }
 }
+
+const recordOrder = (a, b) =>
+  Number(!!a.approved) - Number(!!b.approved) ||
+  Number(b.simple) - Number(a.simple) ||
+  a.uri.fsPath.localeCompare(b.uri.fsPath);
 
 // TreeItem labels have no strikethrough styling, so use combining long stroke overlay.
 const strike = (t) => [...t].map((c) => c + "\u0336").join("");
@@ -171,6 +211,32 @@ async function removeFlag(uri) {
 function activate(context) {
   const provider = new Provider();
   const view = vscode.window.createTreeView("vulnDataReview.needsReview", { treeDataProvider: provider });
+  let syncPending = false;
+  let syncPaused = false;
+  let syncTask;
+  const syncSelection = () => {
+    syncPending = true;
+    if (syncPaused || syncTask) return syncTask;
+    syncTask = (async () => {
+      await Promise.resolve();
+      while (syncPending && !syncPaused) {
+        syncPending = false;
+        const editor = vscode.window.activeTextEditor;
+        const node = view.visible && editor && provider.recordNode(editor.document.uri);
+        if (node) {
+          try {
+            await view.reveal(node, { select: true, focus: false });
+          } catch (error) {
+            console.error("Could not synchronize the review tree selection:", error);
+          }
+        }
+      }
+    })().finally(() => {
+      syncTask = undefined;
+      if (syncPending && !syncPaused) syncSelection();
+    });
+    return syncTask;
+  };
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   status.command = "vulnDataReview.needsReview.focus";
   const updateStatus = () => {
@@ -180,7 +246,12 @@ function activate(context) {
     status.tooltip = "Vuln data review progress (reviewed = this session)";
     status.show();
   };
-  provider.onDidChangeTreeData(updateStatus);
+  context.subscriptions.push(
+    provider.onDidChangeTreeData(updateStatus),
+    provider.onDidChangeTreeData(syncSelection),
+    vscode.window.onDidChangeActiveTextEditor(syncSelection),
+    view.onDidChangeVisibility(syncSelection)
+  );
   updateStatus();
   const reg = (id, fn) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
@@ -190,8 +261,26 @@ function activate(context) {
   });
   reg("vulnDataReview.approve", async (node) => {
     if (node && node.record && (await removeFlag(node.record.uri))) {
-      provider.markApproved(node.record);
-      provider.rebuild();
+      const next = provider.nextRecord(node.record);
+      syncPaused = true;
+      try {
+        await syncTask;
+        provider.markApproved(node.record);
+        const group = provider.grouped(true).get(node.groupName);
+        const nextNode = next && provider.recordNode(next.uri);
+        if (group && group.every((record) => record.approved) && nextNode && nextNode.groupName !== node.groupName) {
+          provider.collapseGroup(node.groupName);
+        }
+        provider.rebuild();
+        if (next) {
+          await vscode.commands.executeCommand("vscode.open", next.uri, {
+            selection: new vscode.Range(next.line, 0, next.line, 0),
+          });
+        }
+      } finally {
+        syncPaused = false;
+        syncSelection();
+      }
     }
   });
   reg("vulnDataReview.approveSimple", async (node) => {
