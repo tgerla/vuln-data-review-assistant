@@ -288,7 +288,7 @@ function activate(context) {
     const simple = node.records.filter((r) => r.simple && !r.approved);
     if (!simple.length) return vscode.window.showInformationMessage("No simple records in this group.");
     const ok = await vscode.window.showWarningMessage(
-      `Remove needs_review from ${simple.length} simple record(s) in ${node.name}?`,
+      `Approve ${simple.length} simple record(s) in ${node.name}?`,
       { modal: true },
       "Remove"
     );
